@@ -315,7 +315,7 @@ new #[Title('Add-ons')] class extends Component
                             @if ($state === LicenceState::Licensed)
                                 {{ __('Licensed to :to.', ['to' => $licence?->licensed_to ?: __('you')]) }}
                                 @if ($licence?->updates_until !== null)
-                                    {{ $licence->getsUpdates() ? __('Updates until :date.', ['date' => $licence->updates_until->toFormattedDateString()]) : __('Updates ended :date; the key still works.', ['date' => $licence->updates_until->toFormattedDateString()]) }}
+                                    {{ $licence->getsUpdates() ? __('Updates until :date.', ['date' => \App\Support\ViewerTime::of($licence->updates_until)->toFormattedDateString()]) : __('Updates ended :date; the key still works.', ['date' => \App\Support\ViewerTime::of($licence->updates_until)->toFormattedDateString()]) }}
                                 @endif
                                 {{ $licence?->checked_at !== null ? __('Confirmed by the marketplace :when.', ['when' => $licence->checked_at->diffForHumans()]) : __('Not yet confirmed by the marketplace.') }}
                             @elseif ($state === LicenceState::Revoked)
@@ -323,7 +323,7 @@ new #[Title('Add-ons')] class extends Component
                             @elseif ($state === LicenceState::TrialEnded)
                                 {{ __('No licence key. Its trial ended :when, so it\'s off until a key is entered.', ['when' => $trialEndsAt?->diffForHumans() ?? '']) }}
                             @elseif ($trialEndsAt !== null)
-                                {{ __('No licence key. It runs until :date, then goes off until a key is entered.', ['date' => $trialEndsAt->toFormattedDateString()]) }}
+                                {{ __('No licence key. It runs until :date, then goes off until a key is entered.', ['date' => \App\Support\ViewerTime::of($trialEndsAt)->toFormattedDateString()]) }}
                             @else
                                 {{ __('No licence key. Keys aren\'t enforced in the :env environment.', ['env' => app()->environment()]) }}
                             @endif

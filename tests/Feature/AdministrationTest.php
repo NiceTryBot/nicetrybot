@@ -11,6 +11,11 @@ function administrator(): User
     return Administrator::factory()->create()->user;
 }
 
+beforeEach(function () {
+    // Every add-on starts on, whatever switches an add-on's own migrations wrote (Interceptor arrives off).
+    AddonSwitch::query()->delete();
+});
+
 test('guests are sent to log in, and users who aren\'t administrators are refused', function (string $route) {
     $this->get(route($route))->assertRedirect(route('login'));
 

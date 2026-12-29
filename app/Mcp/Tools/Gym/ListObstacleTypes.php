@@ -21,8 +21,8 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
     List the obstacle types a gym can use: each one's type key, name, what the visitor goes through, and
     its settings (key, type range|choice|choices|toggle|text, default, options for a choice or choices (a
     choices value is a list of option values), min/max/step for a range, help). can_escalate says whether it can flag a visitor as automated, and so take an `escalate`
-    obstacle that's added when it does. Call it before create-gym, update-gym or add-obstacle: obstacles
-    are given as {type, config: {setting: value}, escalate}, and settings left out take their default.
+    obstacle that's added when it does, set up with `escalate_config` (the escalate obstacle's own settings, same shape as config). Call it before create-gym, update-gym or add-obstacle: obstacles
+    are given as {type, config: {setting: value}, escalate, escalate_config: {setting: value}}, and settings left out take their default.
     TEXT)]
 #[IsReadOnly]
 class ListObstacleTypes extends TeamTool

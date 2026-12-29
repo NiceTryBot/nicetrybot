@@ -1,8 +1,10 @@
 <?php
 
+use App\Addons\Addons;
 use App\Enums\ClientPlatform;
 use App\Enums\GymExit;
 use App\Enums\GymSessionStatus;
+use App\Gym\GymPipeline;
 use App\Gym\HashPuzzle;
 use App\Models\Domain;
 use App\Models\GymRoutine;
@@ -116,10 +118,27 @@ test('a code typed faster than a person could is flagged and escalates to the ro
     $this->post(route('gym.attempt', $session), ['step' => 'code', 'code' => $code]);
 
     expect($session->fresh())
-        ->escalations->toBe([['key' => 'code~waiting-room', 'type' => 'waiting-room', 'after' => 'code']])
+        ->escalations->toBe([['key' => 'code~waiting-room', 'type' => 'waiting-room', 'after' => 'code', 'config' => []]])
         ->state('code')->flags->toHaveCount(1);
     $this->get(route('gym.show', $session))->assertSee('You’re in the queue');
 });
+
+test('an escalation sets up the obstacle it adds with the captcha the routine chose', function () {
+    $routine = GymRoutine::factory()->create(['obstacles' => [
+        ['id' => 'code', 'type' => 'screen-code', 'config' => [], 'escalate' => 'captcha', 'escalate_config' => ['captcha' => ['bigfoot']]],
+    ]]);
+    $session = gymSessionIn($routine);
+    $this->get(route('gym.show', $session));
+    $code = Crypt::decryptString($session->fresh()->state('code')->get('code'));
+
+    $this->post(route('gym.attempt', $session), ['step' => 'code', 'code' => $code]);
+
+    $captcha = collect(app(GymPipeline::class)->plan($session->fresh())->steps)->first(fn ($step) => $step->obstacle->key() === 'captcha');
+
+    expect($session->fresh()->escalations[0])->toMatchArray(['type' => 'captcha', 'after' => 'code', 'config' => ['captcha' => ['bigfoot']]])
+        ->and($captcha)->not->toBeNull()
+        ->and($captcha->config['captcha'])->toBe(['bigfoot']);
+})->skip(fn () => ! app(Addons::class)->has('captchas'), 'Needs the paid Captchas add-on (nicetry/captchas).');
 
 test('the waiting room releases a visitor only once the time is served with steady work', function () {
     $this->freezeTime();

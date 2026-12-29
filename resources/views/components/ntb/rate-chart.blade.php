@@ -33,8 +33,9 @@
     $tickStep = collect([60, 120, 300, 600, 900, 1_800, 3_600, 7_200, 10_800, 21_600, 43_200, 86_400])->first(fn (int $step) => $span / $step <= 6, 86_400);
     $tickFormat = $tickStep >= 86_400 ? 'M j' : 'H:i';
     $ticks = [];
-    for ($tick = (int) ceil($firstTime / $tickStep) * $tickStep; $tick <= $lastTime; $tick += $tickStep) {
-        $ticks[] = ['left' => ($tick - $firstTime) / $span * 100, 'label' => \Carbon\CarbonImmutable::createFromTimestamp($tick)->format($tickFormat)];
+    $tickAlignment = \App\Support\ViewerTime::alignment($tickStep);
+    for ($tick = $firstTime + (($tickAlignment - $firstTime) % $tickStep + $tickStep) % $tickStep; $tick <= $lastTime; $tick += $tickStep) {
+        $ticks[] = ['left' => ($tick - $firstTime) / $span * 100, 'label' => \App\Support\ViewerTime::format($tick, $tickFormat)];
     }
 @endphp
 

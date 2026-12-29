@@ -2,6 +2,7 @@
 
 namespace App\Enums;
 
+use App\Support\ViewerTime;
 use Carbon\CarbonImmutable;
 
 enum TrafficPeriod: string
@@ -21,6 +22,30 @@ enum TrafficPeriod: string
     case TwoWeeks = '14d';
     case ThreeWeeks = '21d';
     case Month = '30d';
+    case TwoMonths = '60d';
+    case ThreeMonths = '90d';
+
+    /**
+     * The periods offered on pages that total a whole period at once (the dashboard, Analytics, 404s and
+     * the add-ons' pages): up to a month. Activity, whose counting stops before the gateway does, and
+     * the MCP tools offer every period, up to the 90 days the request log keeps by default.
+     *
+     * @return list<self>
+     */
+    public static function upToAMonth(): array
+    {
+        return array_values(array_filter(self::cases(), fn (self $period): bool => $period->seconds() <= self::Month->seconds()));
+    }
+
+    /**
+     * The period a value names, if it's one of upToAMonth()'s.
+     */
+    public static function tryUpToAMonth(string $value): ?self
+    {
+        $period = self::tryFrom($value);
+
+        return in_array($period, self::upToAMonth(), true) ? $period : null;
+    }
 
     /**
      * Get the display label for the period.
@@ -35,6 +60,8 @@ enum TrafficPeriod: string
             self::TwoWeeks => __('Last 14 days'),
             self::ThreeWeeks => __('Last 21 days'),
             self::Month => __('Last 30 days'),
+            self::TwoMonths => __('Last 60 days'),
+            self::ThreeMonths => __('Last 90 days'),
             default => __('Last :count hours', ['count' => $this->hours()]),
         };
     }
@@ -53,6 +80,8 @@ enum TrafficPeriod: string
             self::TwoWeeks => __('vs. previous 14 days'),
             self::ThreeWeeks => __('vs. previous 21 days'),
             self::Month => __('vs. previous 30 days'),
+            self::TwoMonths => __('vs. previous 60 days'),
+            self::ThreeMonths => __('vs. previous 90 days'),
             default => __('vs. previous :count hours', ['count' => $this->hours()]),
         };
     }
@@ -72,7 +101,7 @@ enum TrafficPeriod: string
             self::SixteenHours, self::Day => 3_600,
             self::ThirtySixHours, self::TwoDays => 7_200,
             self::ThreeDays => 10_800,
-            self::Week, self::TwoWeeks, self::ThreeWeeks, self::Month => 86_400,
+            self::Week, self::TwoWeeks, self::ThreeWeeks, self::Month, self::TwoMonths, self::ThreeMonths => 86_400,
         };
     }
 
@@ -89,6 +118,8 @@ enum TrafficPeriod: string
             self::TwoWeeks => 14,
             self::ThreeWeeks => 21,
             self::Month => 30,
+            self::TwoMonths => 60,
+            self::ThreeMonths => 90,
             default => 24,
         };
     }
@@ -127,19 +158,16 @@ enum TrafficPeriod: string
     }
 
     /**
-     * Get the start of the first bucket in the period.
+     * Get the start of the first bucket in the period. Buckets line up with the viewer's clock, so a day's
+     * bucket starts at their midnight (by their offset from UTC now) and an hour's on their hour.
      */
     public function start(?CarbonImmutable $now = null): CarbonImmutable
     {
         $now ??= CarbonImmutable::now();
         $bucket = $this->bucketSeconds();
 
-        if ($bucket >= 86_400) {
-            return $now->startOfDay()->subDays($this->bucketCount() - 1);
-        }
-
         return $now->startOfSecond()
-            ->subSeconds($now->getTimestamp() % $bucket)
+            ->subSeconds(($now->getTimestamp() - ViewerTime::alignment($bucket)) % $bucket)
             ->subSeconds(($this->bucketCount() - 1) * $bucket);
     }
 

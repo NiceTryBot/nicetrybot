@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Addons\AddonSwitchboard;
 use App\Models\Team;
+use Carbon\CarbonInterface;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Support\HtmlString;
 
@@ -25,14 +26,14 @@ class ClientAddons
     /**
      * Draw every add-on's part of each client cell for a page of clients, keyed like the clients given.
      *
-     * @param  array<int, array{ip: string|null, ja4: int|null}>  $clients
+     * @param  array<int, array{ip: string|null, ja4: int|null, at?: CarbonInterface|null}>  $clients
      * @return array<int, HtmlString>
      */
     public function render(Team $team, array $clients): array
     {
         $cells = array_map(fn () => '', $clients);
 
-        foreach (app(AddonSwitchboard::class)->active($this->container->tagged(self::TAG)) as $addon) {
+        foreach ($this->active() as $addon) {
             if (! $addon instanceof ClientAddon || $clients === []) {
                 continue;
             }
@@ -48,21 +49,49 @@ class ClientAddons
     }
 
     /**
-     * The IPs any add-on says to strike through, out of a page's.
+     * The clients any add-on says to strike through, out of a page's, by key.
      *
-     * @param  list<string>  $ips
-     * @return list<string>
+     * @param  array<int, array{ip: string|null, ja4: int|null, at?: CarbonInterface|null}>  $clients
+     * @return list<int>
      */
-    public function struckIps(Team $team, array $ips): array
+    public function struck(Team $team, array $clients): array
     {
         $struck = [];
 
-        foreach ($ips === [] ? [] : app(AddonSwitchboard::class)->active($this->container->tagged(self::TAG)) as $addon) {
+        foreach ($clients === [] ? [] : $this->active() as $addon) {
             if ($addon instanceof ClientStriker) {
-                $struck = [...$struck, ...$addon->struckIps($team, $ips)];
+                $struck = [...$struck, ...$addon->struck($team, $clients)];
             }
         }
 
         return array_values(array_unique($struck));
+    }
+
+    /**
+     * What add-ons say happened to an IP (App\Support\ClientEventSource), for its timeline.
+     *
+     * @return list<ClientEvent>
+     */
+    public function events(Team $team, string $ip, CarbonInterface $since): array
+    {
+        $events = [];
+
+        foreach ($this->active() as $addon) {
+            if ($addon instanceof ClientEventSource) {
+                $events = [...$events, ...$addon->events($team, $ip, $since)];
+            }
+        }
+
+        return $events;
+    }
+
+    /**
+     * The tagged add-ons that are switched on.
+     *
+     * @return list<mixed>
+     */
+    private function active(): array
+    {
+        return app(AddonSwitchboard::class)->active($this->container->tagged(self::TAG));
     }
 }

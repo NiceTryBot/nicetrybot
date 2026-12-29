@@ -79,3 +79,16 @@ test('a search becomes a rule that tags the clients it finds over a window of at
     ]))
         ->and((new RequestQuery('status = 404'))->toRule('missing', 3600))->toBe("TAG ip, ja4 AS 'missing' FOR 1 DAY\nWHERE status = 404");
 });
+
+test('a search narrowed to one IP among its AND clauses names it', function (string $search, ?string $ip) {
+    expect((new RequestQuery($search))->onlyIp())->toBe($ip);
+})->with([
+    'equals' => ["ip = '172.236.245.28'", '172.236.245.28'],
+    'beside other clauses' => ["status = 404\nAND (ip = '172.236.245.28' AND method = 'GET')", '172.236.245.28'],
+    'a one-value list' => ["ip IN ('172.236.245.28')", '172.236.245.28'],
+    'two values' => ["ip IN ('172.236.245.28', '198.51.100.7')", null],
+    'not equal' => ["ip != '172.236.245.28'", null],
+    'a range' => ["ip = '172.236.245.0/24'", null],
+    'inside an OR' => ["ip = '172.236.245.28' OR status = 404", null],
+    'does not parse' => ["status = '404'", null],
+]);

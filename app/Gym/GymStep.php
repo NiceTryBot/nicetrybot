@@ -17,12 +17,14 @@ readonly class GymStep
      * @param  string  $key  The routine's id for this obstacle entry, so progress survives edits.
      * @param  array<string, int|string|bool|list<string>>  $config
      * @param  string|null  $escalateTo  The obstacle to add after this one when it flags the visitor.
+     * @param  array<string, mixed>  $escalateConfig  The config that escalated obstacle is set up with.
      */
     public function __construct(
         public string $key,
         public Obstacle $obstacle,
         public array $config,
         public ?string $escalateTo = null,
+        public array $escalateConfig = [],
         public ?string $routineName = null,
         public bool $isEscalation = false,
     ) {

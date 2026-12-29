@@ -365,7 +365,7 @@ new #[Title('Domain')] class extends Component {
                             <h3 class="text-sm font-semibold">{{ __('Verify ownership') }}</h3>
                             <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
                                 @if ($isVerified)
-                                    {{ __('Verified :date. You can remove the TXT record whenever you like.', ['date' => $domain->verified_at->toFormattedDateString()]) }}
+                                    {{ __('Verified :date. You can remove the TXT record whenever you like.', ['date' => \App\Support\ViewerTime::of($domain->verified_at)->toFormattedDateString()]) }}
                                 @else
                                     {{ __('Add this TXT record at your DNS provider, then check it here.') }}
                                 @endif
@@ -448,7 +448,7 @@ new #[Title('Domain')] class extends Component {
                             <h3 class="text-sm font-semibold">{{ __('Point DNS at the edge') }}</h3>
                             <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
                                 @if ($isEdgeDnsLive)
-                                    {{ __('Pointed at the edge :date. Visitors now pass through NiceTryBot.', ['date' => $domain->edge_dns_pointed_at->toFormattedDateString()]) }}
+                                    {{ __('Pointed at the edge :date. Visitors now pass through NiceTryBot.', ['date' => \App\Support\ViewerTime::of($domain->edge_dns_pointed_at)->toFormattedDateString()]) }}
                                 @else
                                     {{ $domain->isApex()
                                         ? __('Apex domains can\'t use a CNAME, so add this A record. Delete any other A, AAAA, or ALIAS records for the domain first, or some visitors will skip the edge.')

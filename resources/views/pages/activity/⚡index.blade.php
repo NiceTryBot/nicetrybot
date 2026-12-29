@@ -45,10 +45,13 @@ use App\Support\ActionAddons;
 use App\Support\ActionBadge;
 use App\Support\AnthropicException;
 use App\Support\ClientAddons;
+use App\Support\ClientEvent;
+use App\Support\ClientHistory;
 use App\Support\CurlCommand;
 use App\Support\RequestAddons;
 use App\Support\RuleFieldDefinition;
 use App\Support\RuleFields;
+use App\Support\ViewerTime;
 use App\Support\ViewSlots;
 use App\Support\WhereCondition;
 use App\Support\WholePeriodQuery;
@@ -958,7 +961,7 @@ new #[Title('Activity')] class extends Component
 
         $this->team->verdicts()->active()->findOrFail($verdictId)->update(['lifted_at' => now()]);
 
-        unset($this->inspectedVerdicts);
+        unset($this->inspectedVerdicts, $this->inspectedTimeline, $this->clientTimeline);
         Flux::toast(variant: 'success', text: __('Lifted. Rules can tag this client again if it keeps matching.'));
     }
 
@@ -1190,9 +1193,10 @@ new #[Title('Activity')] class extends Component
     /**
      * The search's counts, found in one pass over its requests rather than a query each: how many
      * requests, to how many websites, for how many distinct paths, from how many IPs, and how many of them
-     * were suspicious or came from clients that aren't the browser they claim to be.
+     * were suspicious or came from clients that aren't the browser they claim to be; and when the first
+     * and last of them came in.
      *
-     * @return array{requests: int, websites: int, paths: int, ips: int, suspicious: int, spoofed: int}
+     * @return array{requests: int, websites: int, paths: int, ips: int, suspicious: int, spoofed: int, first_at: ?CarbonImmutable, last_at: ?CarbonImmutable}
      */
     #[Computed]
     public function totals(): array
@@ -1206,20 +1210,26 @@ new #[Title('Activity')] class extends Component
                 'count(distinct edge_requests.domain_id) as websites',
                 'count(distinct edge_requests.path_id) as paths',
                 'count(distinct edge_requests.client_ip) as ips',
+                'min(edge_requests.occurred_at) as first_at',
+                'max(edge_requests.occurred_at) as last_at',
                 $suspicious->countAs('suspicious'),
                 $spoofed->countAs('spoofed'),
             ]), [...$suspicious->bindings, ...$spoofed->bindings]);
 
         $row = $this->rememberCounts('totals', $query->toRawSql(), fn (): array => (array) $query->first());
 
-        return array_map(fn (string $count) => (int) ($row[$count] ?? 0), [
-            'requests' => 'requests',
-            'websites' => 'websites',
-            'paths' => 'paths',
-            'ips' => 'ips',
-            'suspicious' => 'suspicious',
-            'spoofed' => 'spoofed',
-        ]);
+        return [
+            ...array_map(fn (string $count) => (int) ($row[$count] ?? 0), [
+                'requests' => 'requests',
+                'websites' => 'websites',
+                'paths' => 'paths',
+                'ips' => 'ips',
+                'suspicious' => 'suspicious',
+                'spoofed' => 'spoofed',
+            ]),
+            'first_at' => isset($row['first_at']) ? CarbonImmutable::parse($row['first_at']) : null,
+            'last_at' => isset($row['last_at']) ? CarbonImmutable::parse($row['last_at']) : null,
+        ];
     }
 
     #[Computed]
@@ -1290,6 +1300,38 @@ new #[Title('Activity')] class extends Component
             ->where(fn (Builder $query) => $request->ja4_id === null ? $query->whereNull('ja4_id') : $query->whereNull('ja4_id')->orWhere('ja4_id', $request->ja4_id))
             ->latest('last_matched_at')
             ->get();
+    }
+
+    /**
+     * What happened to the one IP the search is narrowed to, since the period began, told above its
+     * requests; null when the search isn't about one IP.
+     *
+     * @return list<ClientEvent>|null
+     */
+    #[Computed]
+    public function clientTimeline(): ?array
+    {
+        $ip = $this->view === 'requests' ? (new RequestQuery($this->search))->onlyIp() : null;
+
+        if ($ip === null || filter_var($ip, FILTER_VALIDATE_IP) === false) {
+            return null;
+        }
+
+        return app(ClientHistory::class)->of($this->team, $ip, (TrafficPeriod::tryFrom($this->period) ?? TrafficPeriod::Day)->start());
+    }
+
+    /**
+     * What happened to the inspected request's IP, from a week before the request on, so the details
+     * say where the request fell in it.
+     *
+     * @return list<ClientEvent>
+     */
+    #[Computed]
+    public function inspectedTimeline(): array
+    {
+        $request = $this->inspectedRequest;
+
+        return $request?->client_ip === null ? [] : app(ClientHistory::class)->of($this->team, $request->client_ip, $request->occurred_at->subWeek());
     }
 
     /**
@@ -1413,12 +1455,13 @@ new #[Title('Activity')] class extends Component
 
         // Whole days read by the days they cover, so the last one is the day before the end.
         if ($format === 'M j') {
-            $last = $end->subSecond();
+            $first = ViewerTime::barLabel($start, 86_400, $format);
+            $last = ViewerTime::barLabel($end->subDay(), 86_400, $format);
 
-            return $start->isSameDay($last) ? $start->format($format) : $start->format($format).'–'.$last->format($format);
+            return $first === $last ? $first : $first.'–'.$last;
         }
 
-        return $start->format($format).'–'.$end->format($format);
+        return ViewerTime::format($start, $format).'–'.ViewerTime::format($end, $format);
     }
 
     /**
@@ -1567,7 +1610,7 @@ new #[Title('Activity')] class extends Component
         $interval = ChartInterval::resolve($this->chartInterval, $period);
 
         // Counted in the same pass as the bars, rather than a query each.
-        $buckets = $this->rememberCounts('chart:'.$period->value.':'.$interval->value.':'.intdiv(now()->getTimestamp(), $interval->seconds()), $query->toRawSql(), fn (): array => app(SummarizeTraffic::class)->bucketsBy(
+        $buckets = $this->rememberCounts('chart:'.$period->value.':'.$interval->value.':'.ViewerTime::zone().':'.intdiv(now()->getTimestamp(), $interval->seconds()), $query->toRawSql(), fn (): array => app(SummarizeTraffic::class)->bucketsBy(
             $query,
             $period,
             $interval,
@@ -1622,21 +1665,33 @@ new #[Title('Activity')] class extends Component
     #[Computed]
     public function clientAddons(): array
     {
-        return app(ClientAddons::class)->render($this->team, $this->clientRows()->values()->map(fn (object $row) => [
-            'ip' => $row->client_ip ?? null,
-            'ja4' => isset($row->ja4_id) ? (int) $row->ja4_id : null,
-        ])->all());
+        return app(ClientAddons::class)->render($this->team, $this->pageClients());
     }
 
     /**
-     * The IPs on the page that packages say to strike through (App\Support\ClientStriker).
+     * The rows on the page whose client packages say to strike through (App\Support\ClientStriker).
      *
-     * @return list<string>
+     * @return list<int>
      */
     #[Computed]
-    public function struckIps(): array
+    public function struckRows(): array
     {
-        return app(ClientAddons::class)->struckIps($this->team, $this->clientRows()->pluck('client_ip')->filter()->unique()->values()->all());
+        return app(ClientAddons::class)->struck($this->team, $this->pageClients());
+    }
+
+    /**
+     * The client of each row on the page, as client add-ons take them: a request's with when it came
+     * in, so they say how things stood then.
+     *
+     * @return array<int, array{ip: string|null, ja4: int|null, at?: \Carbon\CarbonInterface|null}>
+     */
+    protected function pageClients(): array
+    {
+        return $this->clientRows()->values()->map(fn (object $row) => [
+            'ip' => $row->client_ip ?? null,
+            'ja4' => isset($row->ja4_id) ? (int) $row->ja4_id : null,
+            ...($row instanceof EdgeRequest ? ['at' => $row->occurred_at] : []),
+        ])->all();
     }
 
     /**
@@ -2464,7 +2519,7 @@ new #[Title('Activity')] class extends Component
                                     <flux:table.cell class="font-mono text-xs">
                                         @if ($groupsByIp && $latest)
                                             @php($neighborhood = $this->neighborhoods[$latest->client_ip] ?? null)
-                                            @php($struck = in_array($latest->client_ip, $this->struckIps, true))
+                                            @php($struck = in_array($loop->index, $this->struckRows, true))
                                             <span @class(['line-through decoration-rose-500' => $struck]) data-client-kind="ip" data-client-value="{{ $latest->client_ip }}" data-client-name="{{ app(LabelDirectory::class)->labelFor($this->team->id, LabelKind::Ip, $latest->client_ip)?->name }}" data-client-enriched="{{ $neighborhood ? '1' : '' }}" data-client-asn="{{ $latest->asn }}" @if ($struck) data-client-struck @endif>@if ($neighborhood)<x-ntb.prefix-ladder :$neighborhood :scale="$this->neighborhoodScale" :$struck />@else<x-ntb.label kind="ip" :value="$latest->client_ip" />@endif</span>
                                             <x-ntb.country :code="$latest->country_code" class="ms-1 text-zinc-400" />
                                             @if ($latest->network || $neighborhood?->badge())
@@ -2511,11 +2566,11 @@ new #[Title('Activity')] class extends Component
                                         {{ (int) $client->hosts === 1 ? $latest?->domain?->hostname : trans_choice(':count site|:count sites', $client->hosts) }}
                                     </flux:table.cell>
                                     <flux:table.cell class="text-xs whitespace-nowrap max-md:hidden">
-                                        <span class="block">{{ CarbonImmutable::parse($client->first_seen)->format('M j, H:i:s') }}</span>
+                                        <span class="block">{{ ViewerTime::format($client->first_seen, 'M j, H:i:s') }}</span>
                                         <span class="block text-zinc-400">{{ CarbonImmutable::parse($client->first_seen)->diffForHumans(short: true) }}</span>
                                     </flux:table.cell>
                                     <flux:table.cell class="text-xs whitespace-nowrap">
-                                        <span class="block max-md:hidden">{{ CarbonImmutable::parse($client->last_seen)->format('M j, H:i:s') }}</span>
+                                        <span class="block max-md:hidden">{{ ViewerTime::format($client->last_seen, 'M j, H:i:s') }}</span>
                                         <span class="block text-zinc-400">{{ CarbonImmutable::parse($client->last_seen)->diffForHumans(short: true) }}</span>
                                     </flux:table.cell>
                                 </flux:table.row>
@@ -2559,11 +2614,11 @@ new #[Title('Activity')] class extends Component
                                     </flux:table.cell>
                                     <flux:table.cell align="end" class="font-mono text-xs tabular-nums max-md:hidden">{{ Number::format($path->ips) }}</flux:table.cell>
                                     <flux:table.cell class="text-xs whitespace-nowrap max-md:hidden">
-                                        <span class="block">{{ CarbonImmutable::parse($path->first_seen)->format('M j, H:i:s') }}</span>
+                                        <span class="block">{{ ViewerTime::format($path->first_seen, 'M j, H:i:s') }}</span>
                                         <span class="block text-zinc-400">{{ CarbonImmutable::parse($path->first_seen)->diffForHumans(short: true) }}</span>
                                     </flux:table.cell>
                                     <flux:table.cell class="text-xs whitespace-nowrap">
-                                        <span class="block max-md:hidden">{{ CarbonImmutable::parse($path->last_seen)->format('M j, H:i:s') }}</span>
+                                        <span class="block max-md:hidden">{{ ViewerTime::format($path->last_seen, 'M j, H:i:s') }}</span>
                                         <span class="block text-zinc-400">{{ CarbonImmutable::parse($path->last_seen)->diffForHumans(short: true) }}</span>
                                     </flux:table.cell>
                                 </flux:table.row>
@@ -2580,6 +2635,27 @@ new #[Title('Activity')] class extends Component
                         'split' => $this->mapSplit,
                     ]) }}
                     @else
+                    @if (($clientTimeline = $this->clientTimeline) !== null && ($clientTimeline !== [] || $this->countsShown()))
+                        {{-- The one IP the search is about: what its requests earned it, and when. --}}
+                        <details open class="group mb-3 rounded-lg border border-line bg-canvas/60 dark:border-zinc-800 dark:bg-zinc-800/40" data-test="client-timeline-panel">
+                            <summary class="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-xs font-medium text-zinc-600 select-none dark:text-zinc-300">
+                                <flux:icon.chevron-right variant="micro" class="size-3.5 text-zinc-400 transition-transform group-open:rotate-90" />
+                                {{ __('What happened to this IP') }}
+                                <span class="font-normal text-zinc-500 dark:text-zinc-400">· {{ trans_choice(':count event|:count events', count($clientTimeline)) }}@if ($this->countsShown() && $this->totals['requests'] > 0) · {{ trans_choice(':count request|:count requests', $this->totals['requests'], ['count' => Number::format($this->totals['requests'])]) }}@endif</span>
+                            </summary>
+                            <div class="max-h-96 overflow-y-auto px-3 pt-1 pb-3">
+                                @if ($clientTimeline === [])
+                                    <p class="text-xs text-zinc-500 dark:text-zinc-400">{{ __('No rule has tagged it in this period.') }}</p>
+                                @endif
+                                <x-ntb.client-timeline
+                                    :events="$clientTimeline"
+                                    :first="$this->countsShown() ? $this->totals['first_at'] : null"
+                                    :last="$this->countsShown() ? $this->totals['last_at'] : null"
+                                    class="ms-1.5"
+                                />
+                            </div>
+                        </details>
+                    @endif
                     <flux:table :paginate="$this->requests" wire:loading.class="opacity-60" wire:target.except="heartbeat">
                         <flux:table.columns>
                             <flux:table.column>{{ __('When') }}</flux:table.column>
@@ -2603,7 +2679,7 @@ new #[Title('Activity')] class extends Component
                                     data-manual="{{ $request->requestPath?->isCategorizedByHand() ? '1' : '' }}"
                                 >
                                     <flux:table.cell class="text-xs whitespace-nowrap">
-                                        <span class="block">{{ $request->occurred_at->format('M j, H:i:s') }}</span>
+                                        <span class="block">{{ ViewerTime::format($request->occurred_at, 'M j, H:i:s') }}</span>
                                         <span class="block text-zinc-400">{{ $request->occurred_at->diffForHumans(short: true) }}</span>
                                     </flux:table.cell>
                                     <flux:table.cell class="max-w-80">
@@ -2639,7 +2715,8 @@ new #[Title('Activity')] class extends Component
                                         @foreach ($actionBadges as $actionBadge)
                                             {{ $actionBadge->note }}
                                         @endforeach
-                                        @if ($gymSession && ! $gymSession->wasBlockedOutright())
+                                        {{-- An add-on that answered in place of a routine (a known face's greeting) tells its own outcome. --}}
+                                        @if ($gymSession && ! $gymSession->wasBlockedOutright() && ! ActionBadge::replaceCore($actionBadges, $request->action))
                                             <span class="mt-1 flex items-center gap-1 text-[0.65rem] whitespace-nowrap text-zinc-500 dark:text-zinc-400" title="{{ $gymSession->routines->pluck('name')->join(', ') }}" data-test="gym-outcome">
                                                 <span @class([
                                                     'size-1.5 shrink-0 rounded-full',
@@ -2658,7 +2735,7 @@ new #[Title('Activity')] class extends Component
                                     </flux:table.cell>
                                     <flux:table.cell class="font-mono text-xs max-md:hidden">
                                         @php($neighborhood = $this->neighborhoods[$request->client_ip] ?? null)
-                                        @php($struck = in_array($request->client_ip, $this->struckIps, true))
+                                        @php($struck = in_array($loop->index, $this->struckRows, true))
                                             <span @class(['line-through decoration-rose-500' => $struck]) data-client-kind="ip" data-client-value="{{ $request->client_ip }}" data-client-name="{{ app(LabelDirectory::class)->labelFor($this->team->id, LabelKind::Ip, $request->client_ip)?->name }}" data-client-enriched="{{ $neighborhood ? '1' : '' }}" data-client-asn="{{ $request->asn }}" @if ($struck) data-client-struck @endif>@if ($neighborhood)<x-ntb.prefix-ladder :$neighborhood :scale="$this->neighborhoodScale" :$struck />@else<x-ntb.label kind="ip" :value="$request->client_ip" />@endif</span>
                                         <x-ntb.country :code="$request->country_code" class="ms-1 text-zinc-400" />
                                         @if ($request->network || $neighborhood?->badge())
@@ -2811,13 +2888,14 @@ new #[Title('Activity')] class extends Component
                 <div>
                     <p class="mb-2 font-mono text-xs tracking-[0.14em] text-zinc-500 uppercase dark:text-zinc-400">{{ __('Request evidence') }}</p>
                     <flux:heading size="lg" class="font-mono break-all">{{ $request->method->label() }} {{ $request->path }}</flux:heading>
-                    <flux:subheading>{{ $request->domain->hostname }} · {{ $request->occurred_at->toDayDateTimeString() }}</flux:subheading>
+                    <flux:subheading>{{ $request->domain->hostname }} · {{ ViewerTime::of($request->occurred_at)->toDayDateTimeString() }}</flux:subheading>
                 </div>
 
                 <div class="flex flex-wrap items-center gap-2">
                     <x-ntb.status-code :code="$request->status_code" />
                     @php($actionBadges = app(ActionAddons::class)->badges($this->team, [$request->id])[0])
-                    @if (! ActionBadge::replaceCore($actionBadges, $request->action))
+                    @php($coreReplaced = ActionBadge::replaceCore($actionBadges, $request->action))
+                    @if (! $coreReplaced)
                         <x-ntb.action-badge :action="$request->action" />
                     @endif
                     @foreach ($actionBadges as $actionBadge)
@@ -2853,6 +2931,19 @@ new #[Title('Activity')] class extends Component
                             @endforeach
                         </ul>
                     </div>
+                @endif
+
+                @if ($this->inspectedTimeline !== [])
+                    <details class="group rounded-lg border border-line p-3 dark:border-zinc-700" data-test="inspected-timeline">
+                        <summary class="flex cursor-pointer list-none items-center gap-2 text-xs font-medium text-zinc-600 select-none dark:text-zinc-300">
+                            <flux:icon.chevron-right variant="micro" class="size-3.5 text-zinc-400 transition-transform group-open:rotate-90" />
+                            {{ __('What happened to this IP') }}
+                            <span class="font-normal text-zinc-500 dark:text-zinc-400">· {{ trans_choice(':count event|:count events', count($this->inspectedTimeline)) }}</span>
+                        </summary>
+                        <div class="mt-3 max-h-72 overflow-y-auto">
+                            <x-ntb.client-timeline :events="$this->inspectedTimeline" :marker="$request->occurred_at" class="ms-1.5" />
+                        </div>
+                    </details>
                 @endif
 
                 @php($inspectedClient = ClientProfile::forRequest($request))
@@ -2976,6 +3067,8 @@ new #[Title('Activity')] class extends Component
                 {{-- Add-ons' part of the details, from App\Support\RequestAddons. --}}
                 {{ app(RequestAddons::class)->details($this->team, $request) }}
 
+                {{-- An add-on that answered in place of the gym says what its page did, in its details above. --}}
+                @unless ($request->action === RequestAction::Diverted && $coreReplaced)
                 <p class="text-xs text-zinc-500 dark:text-zinc-400">
                     @if ($request->action === RequestAction::Diverted && ($gymSession = $this->inspectedGymSession))
                         {{ __('Sent to the gym (:routines) instead of reaching your origin. It spent :time there, worked :hashes hashes and :outcome.', [
@@ -3003,6 +3096,7 @@ new #[Title('Activity')] class extends Component
                         {{ __('Nothing suspicious. Passed straight through to your origin.') }}
                     @endif
                 </p>
+                @endunless
 
                 <div class="flex flex-wrap justify-end gap-2">
                     {{ app(RequestAddons::class)->actions($this->team, $request) }}

@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\TrafficPeriod;
 use App\Models\Domain;
 use App\Models\EdgeRequest;
 use App\Models\User;
@@ -70,4 +71,14 @@ test('the dashboard keeps its counts for a minute and serves them from the cache
         ->assertOk()
         ->assertSeeInOrder(['claims.example.com', '/.env', 'Scanner probe'])
         ->assertDontSee('later.example.com');
+});
+
+test('pages that total a whole period stop at a month, so a longer one falls back to their default', function () {
+    $this->actingAs(User::factory()->create())
+        ->get(route('dashboard', ['period' => '90d']))
+        ->assertOk()
+        ->assertDontSee('Last 90 days');
+
+    expect(TrafficPeriod::tryUpToAMonth('30d'))->toBe(TrafficPeriod::Month)
+        ->and(TrafficPeriod::tryUpToAMonth('90d'))->toBeNull();
 });

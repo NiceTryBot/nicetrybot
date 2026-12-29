@@ -83,7 +83,7 @@ new #[Title('Stats')] class extends Component {
         <flux:button size="sm" variant="ghost" icon="arrow-path" wire:click="$refresh" :aria-label="__('Refresh')" />
 
         <span class="text-xs text-zinc-500 dark:text-zinc-400">
-            {{ __('Refreshes every :seconds seconds. Times in UTC.', ['seconds' => $range->refreshSeconds()]) }}
+            {{ __('Refreshes every :seconds seconds. Times in :timezone.', ['seconds' => $range->refreshSeconds(), 'timezone' => \App\Support\ViewerTime::abbreviation()]) }}
         </span>
     </div>
 

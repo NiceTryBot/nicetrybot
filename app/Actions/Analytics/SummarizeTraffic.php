@@ -9,6 +9,7 @@ use App\Enums\TrafficPeriod;
 use App\Models\Domain;
 use App\Models\EdgeRequest;
 use App\Models\Team;
+use App\Support\ViewerTime;
 use App\Support\WhereCondition;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -96,7 +97,7 @@ class SummarizeTraffic
      */
     public function buckets(Builder|Relation $query, TrafficPeriod $period, CarbonImmutable $start): array
     {
-        return $this->count($query, $start, $period->bucketSeconds(), 0, $period->bucketCount(), $period->bucketLabelFormat());
+        return $this->count($query, $start, $period->bucketSeconds(), $start->getTimestamp() % $period->bucketSeconds(), $period->bucketCount(), $period->bucketLabelFormat());
     }
 
     /**
@@ -118,7 +119,7 @@ class SummarizeTraffic
     }
 
     /**
-     * Count a query's requests from a start in buckets of so many seconds, lined up that many seconds
+     * Count a query's requests from a start in buckets of so many seconds, lined up $offset seconds
      * after the Unix epoch, and the requests each condition in $counted keeps.
      *
      * @param  Builder<EdgeRequest>|Relation<EdgeRequest, *, *>  $query
@@ -153,7 +154,7 @@ class SummarizeTraffic
 
                 return [
                     'key' => $bucketStart->format('Y-m-d H:i:s'),
-                    'label' => $bucketStart->format($labelFormat),
+                    'label' => ViewerTime::barLabel($bucketStart, $seconds, $labelFormat),
                     'start' => $bucketStart->getTimestamp(),
                     'end' => $bucketStart->getTimestamp() + $seconds,
                     'humans' => (int) ($row->humans ?? 0),

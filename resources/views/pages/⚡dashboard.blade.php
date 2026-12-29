@@ -10,6 +10,7 @@ use App\Enums\TrafficPeriod;
 use App\Models\Domain;
 use App\Models\EdgeRequest;
 use App\Models\Team;
+use App\Support\ViewerTime;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -33,7 +34,7 @@ new #[Title('Overview')] class extends Component {
     #[Computed]
     public function trafficPeriod(): TrafficPeriod
     {
-        return TrafficPeriod::tryFrom($this->period) ?? TrafficPeriod::Day;
+        return TrafficPeriod::tryUpToAMonth($this->period) ?? TrafficPeriod::Day;
     }
 
     /**
@@ -124,7 +125,7 @@ new #[Title('Overview')] class extends Component {
      */
     protected function remember(string $key, Closure $callback): mixed
     {
-        return Cache::flexible("dashboard:{$key}:{$this->team->id}:{$this->trafficPeriod->value}", $this->trafficPeriod->cacheSeconds(), $callback);
+        return Cache::flexible("dashboard:{$key}:{$this->team->id}:{$this->trafficPeriod->value}:".ViewerTime::zone(), $this->trafficPeriod->cacheSeconds(), $callback);
     }
 
     #[Computed]
@@ -149,7 +150,7 @@ new #[Title('Overview')] class extends Component {
         @if ($this->domains->isNotEmpty())
             <x-slot:actions>
                 <flux:select wire:model.live="period" size="sm" class="w-40" :aria-label="__('Time period')">
-                    @foreach (TrafficPeriod::cases() as $option)
+                    @foreach (TrafficPeriod::upToAMonth() as $option)
                         <flux:select.option :value="$option->value">{{ $option->label() }}</flux:select.option>
                     @endforeach
                 </flux:select>

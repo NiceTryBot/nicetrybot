@@ -4,6 +4,7 @@ namespace App\Actions\Analytics;
 
 use App\Enums\ChartInterval;
 use App\Enums\TrafficPeriod;
+use App\Support\ViewerTime;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -36,7 +37,7 @@ class CountOverTime
 
         $rows = (clone $query)
             ->where($column, '>=', $start)
-            ->selectRaw("{$epoch} - ({$epoch} - {$offset}) % {$seconds} as bucket, count(*) as total{$weight}")
+            ->selectRaw("{$epoch} - ({$epoch} - ?) % {$seconds} as bucket, count(*) as total{$weight}", [$offset])
             ->groupBy('bucket')
             ->get()
             ->keyBy('bucket');
@@ -50,7 +51,7 @@ class CountOverTime
 
                 return array_merge([
                     'key' => $bucketStart->format('Y-m-d H:i:s'),
-                    'label' => $bucketStart->format($labelFormat),
+                    'label' => ViewerTime::barLabel($bucketStart, $seconds, $labelFormat),
                     'start' => $bucketStart->getTimestamp(),
                     'end' => $bucketStart->getTimestamp() + $seconds,
                     'count' => (int) ($row->total ?? 0),

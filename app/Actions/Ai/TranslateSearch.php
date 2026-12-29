@@ -67,7 +67,7 @@ class TranslateSearch
         'type' => 'object',
         'properties' => [
             'search' => ['type' => 'string'],
-            'period' => ['type' => 'string', 'enum' => ['', '1m', '1h', '2h', '4h', '6h', '8h', '16h', '24h', '36h', '48h', '3d', '7d', '14d', '21d', '30d']],
+            'period' => ['type' => 'string', 'enum' => ['', '1m', '1h', '2h', '4h', '6h', '8h', '16h', '24h', '36h', '48h', '3d', '7d', '14d', '21d', '30d', '60d', '90d']],
             'client' => ['type' => 'string', 'enum' => ['', 'spoofed', 'outdated']],
             'view' => ['type' => 'string', 'enum' => ['requests', 'clients', 'paths']],
             'note' => ['type' => 'string'],

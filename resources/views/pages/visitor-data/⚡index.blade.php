@@ -301,7 +301,7 @@ new #[Title('Visitor data')] class extends Component {
                                 <span class="font-mono text-xs">{{ $session->reference() }}</span>
                                 <span class="min-w-0 flex-1 truncate">{{ $session->domain?->hostname ?? __('Unknown site') }}</span>
                                 <flux:badge size="sm">{{ $session->status->label() }}</flux:badge>
-                                <span class="text-xs text-zinc-500 dark:text-zinc-400" title="{{ $session->started_at->toDayDateTimeString() }}">{{ $session->started_at->diffForHumans() }}</span>
+                                <span class="text-xs text-zinc-500 dark:text-zinc-400" title="{{ \App\Support\ViewerTime::of($session->started_at)->toDayDateTimeString() }}">{{ $session->started_at->diffForHumans() }}</span>
                             </div>
                         @empty
                             <p class="text-sm text-zinc-500 dark:text-zinc-400">{{ __('None.') }}</p>
@@ -342,7 +342,7 @@ new #[Title('Visitor data')] class extends Component {
                     @else
                         <flux:badge size="sm" color="amber" icon="arrow-path">{{ __('Erasing') }}</flux:badge>
                     @endif
-                    <span class="text-xs text-zinc-500 dark:text-zinc-400" title="{{ $erasure->created_at->toDayDateTimeString() }}">{{ $erasure->created_at->diffForHumans() }}</span>
+                    <span class="text-xs text-zinc-500 dark:text-zinc-400" title="{{ \App\Support\ViewerTime::of($erasure->created_at)->toDayDateTimeString() }}">{{ $erasure->created_at->diffForHumans() }}</span>
                 </div>
             @empty
                 <p class="text-sm text-zinc-500 dark:text-zinc-400">{{ __('No visitor has been erased yet.') }}</p>

@@ -77,7 +77,7 @@ class GymController extends Controller
                 $state->flags[] = $outcome->flag;
 
                 if ($step->escalateTo !== null && ! $plan->has($step->escalateTo)) {
-                    $gymSession->escalations = [...$gymSession->escalations, ['key' => $step->key.'~'.$step->escalateTo, 'type' => $step->escalateTo, 'after' => $step->key]];
+                    $gymSession->escalations = [...$gymSession->escalations, ['key' => $step->key.'~'.$step->escalateTo, 'type' => $step->escalateTo, 'after' => $step->key, 'config' => $step->escalateConfig]];
                 }
             }
         } elseif (! $request->expectsJson()) {

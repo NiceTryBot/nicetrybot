@@ -2,6 +2,7 @@
 
 namespace App\Enums;
 
+use App\Support\ViewerTime;
 use Carbon\CarbonImmutable;
 
 /**
@@ -54,7 +55,7 @@ enum ChartInterval: string
             TrafficPeriod::EightHours, TrafficPeriod::SixteenHours => self::FifteenMinutes,
             TrafficPeriod::Day, TrafficPeriod::ThirtySixHours, TrafficPeriod::TwoDays, TrafficPeriod::ThreeDays, TrafficPeriod::Week => self::Hour,
             TrafficPeriod::TwoWeeks, TrafficPeriod::ThreeWeeks => self::SixHours,
-            TrafficPeriod::Month => self::Day,
+            TrafficPeriod::Month, TrafficPeriod::TwoMonths, TrafficPeriod::ThreeMonths => self::Day,
         };
     }
 
@@ -88,14 +89,12 @@ enum ChartInterval: string
     }
 
     /**
-     * Get the seconds after the Unix epoch the bars line up with: weeks start on a Monday (the epoch
-     * was a Thursday), everything else on the epoch.
-     *
-     * @return 0|345600
+     * Get the seconds after the Unix epoch the bars line up with: on the viewer's clock, weeks start on a
+     * Monday (the epoch was a Thursday), days at midnight, hours on the hour.
      */
     public function offsetSeconds(): int
     {
-        return $this === self::Week ? 4 * 86_400 : 0;
+        return ViewerTime::alignment($this->seconds(), $this === self::Week ? 4 * 86_400 : 0);
     }
 
     /**

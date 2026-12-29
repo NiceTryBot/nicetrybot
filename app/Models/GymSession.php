@@ -39,8 +39,8 @@ use Symfony\Component\HttpFoundation\Cookie;
  * @property string|null $country_code
  * @property int|null $asn
  * @property array<string, array<string, mixed>> $progress
- * @property list<array{key: string, type: string, after: string}> $escalations
- * @property list<array{id: int|null, name: string, obstacles: list<array{id: string, type: string, config: array<string, mixed>, escalate: string|null}>, exit: int, pass_seconds: int}>|null $draft
+ * @property list<array{key: string, type: string, after: string, config?: array<string, mixed>}> $escalations
+ * @property list<array{id: int|null, name: string, obstacles: list<array{id: string, type: string, config: array<string, mixed>, escalate: string|null, escalate_config?: array<string, mixed>}>, exit: int, pass_seconds: int}>|null $draft
  * @property int $hashes
  * @property GymPassState|null $pass_state Null while a one-try pass is fresh.
  * @property list<array{ip: string|null, ja4: string|null, hints?: string|null}>|null $attempt_clients Distinct clients the edge saw make attempts, with the client hints each sent.

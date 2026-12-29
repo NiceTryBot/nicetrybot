@@ -51,7 +51,7 @@ new #[Title('Analytics')] class extends Component {
     #[Computed]
     public function trafficPeriod(): TrafficPeriod
     {
-        return TrafficPeriod::tryFrom($this->period) ?? TrafficPeriod::Week;
+        return TrafficPeriod::tryUpToAMonth($this->period) ?? TrafficPeriod::Week;
     }
 
     #[Computed]
@@ -76,7 +76,7 @@ new #[Title('Analytics')] class extends Component {
             <x-ntb.domain-picker wire:model.live="domain" class="w-48" />
 
             <flux:select wire:model.live="period" size="sm" class="w-40" :aria-label="__('Time period')">
-                @foreach (TrafficPeriod::cases() as $periodOption)
+                @foreach (TrafficPeriod::upToAMonth() as $periodOption)
                     <flux:select.option :value="$periodOption->value">{{ $periodOption->label() }}</flux:select.option>
                 @endforeach
             </flux:select>

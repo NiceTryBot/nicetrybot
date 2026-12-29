@@ -173,7 +173,7 @@ new #[Title('Tarpits')] class extends Component
     #[Computed]
     public function chartPeriod(): TrafficPeriod
     {
-        return TrafficPeriod::tryFrom($this->period) ?? TrafficPeriod::Week;
+        return TrafficPeriod::tryUpToAMonth($this->period) ?? TrafficPeriod::Week;
     }
 
     /**
@@ -499,7 +499,7 @@ new #[Title('Tarpits')] class extends Component
                                 </flux:select>
                             @endif
                             <flux:select wire:model.live="period" size="xs" class="w-36" :aria-label="__('Time period')" data-test="tarpit-chart-period">
-                                @foreach (TrafficPeriod::cases() as $periodOption)
+                                @foreach (TrafficPeriod::upToAMonth() as $periodOption)
                                     <flux:select.option :value="$periodOption->value">{{ $periodOption->label() }}</flux:select.option>
                                 @endforeach
                             </flux:select>

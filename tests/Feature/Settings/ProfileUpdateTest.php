@@ -73,3 +73,30 @@ test('correct password must be provided to delete account', function () {
 
     expect($user->fresh())->not->toBeNull();
 });
+
+test('the time zone times are shown in can be chosen', function () {
+    $user = User::factory()->create();
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::settings.profile')
+        ->assertSet('timezone', 'UTC')
+        ->set('timezone', 'America/Los_Angeles')
+        ->call('updateProfileInformation')
+        ->assertHasNoErrors();
+
+    expect($user->refresh()->timezone)->toBe('America/Los_Angeles');
+});
+
+test('a time zone that does not exist is refused', function () {
+    $user = User::factory()->create();
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::settings.profile')
+        ->set('timezone', 'America/Los Angeles')
+        ->call('updateProfileInformation')
+        ->assertHasErrors(['timezone']);
+
+    expect($user->refresh()->timezone)->toBeNull();
+});

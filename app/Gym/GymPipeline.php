@@ -47,8 +47,8 @@ class GymPipeline
      * Stack routine blueprints into one plan. Each obstacle type runs once: the first routine to use
      * it decides its config. Escalations go right after the step that raised them.
      *
-     * @param  list<array{id: int|null, name: string, obstacles: list<array{id: string, type: string, config: array<string, mixed>, escalate: string|null}>, exit: int, pass_seconds: int}>  $blueprints
-     * @param  list<array{key: string, type: string, after: string}>  $escalations
+     * @param  list<array{id: int|null, name: string, obstacles: list<array{id: string, type: string, config: array<string, mixed>, escalate: string|null, escalate_config?: array<string, mixed>}>, exit: int, pass_seconds: int}>  $blueprints
+     * @param  list<array{key: string, type: string, after: string, config?: array<string, mixed>}>  $escalations
      */
     public function planFor(array $blueprints, array $escalations = []): GymPlan
     {
@@ -65,12 +65,14 @@ class GymPipeline
 
                 $seen[$obstacle->key()] = true;
                 $escalateTo = $entry['escalate'];
+                $escalateTo = $obstacle->flagsWhen() !== null && $escalateTo !== null && $this->registry->find($escalateTo) !== null ? $escalateTo : null;
 
                 $steps[] = new GymStep(
                     key: $entry['id'],
                     obstacle: $obstacle,
                     config: $obstacle->configure($entry['config']),
-                    escalateTo: $obstacle->flagsWhen() !== null && $escalateTo !== null && $this->registry->find($escalateTo) !== null ? $escalateTo : null,
+                    escalateTo: $escalateTo,
+                    escalateConfig: $escalateTo !== null ? ($entry['escalate_config'] ?? []) : [],
                     routineName: $blueprint['name'],
                 );
             }
@@ -89,7 +91,7 @@ class GymPipeline
             array_splice($steps, $after === false ? count($steps) : $after + 1, 0, [new GymStep(
                 key: $escalation['key'],
                 obstacle: $obstacle,
-                config: $obstacle->configure([]),
+                config: $obstacle->configure($escalation['config'] ?? []),
                 isEscalation: true,
             )]);
         }

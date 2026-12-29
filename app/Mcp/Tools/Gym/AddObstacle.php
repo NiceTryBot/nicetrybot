@@ -39,6 +39,7 @@ class AddObstacle extends TeamTool
             'type' => $schema->string()->description('The obstacle type key, from list-obstacle-types.')->required(),
             'config' => $schema->object()->description('Settings by key, from list-obstacle-types. Settings left out take their default.'),
             'escalate' => $schema->string()->description('For an obstacle that can flag visitors as automated: the obstacle type to add when it does. Must not already be in the gym.'),
+            'escalate_config' => $schema->object()->description('Settings for the escalate obstacle, by key from list-obstacle-types (e.g. {"captcha": ["bigfoot"]} to add a specific captcha). Settings left out take their default.'),
             'position' => $schema->integer()->min(1)->description('Where it goes in the gym, 1 being the first obstacle visitors meet. Defaults to last.'),
         ];
     }
@@ -53,6 +54,7 @@ class AddObstacle extends TeamTool
             'type' => ['required', 'string'],
             'config' => ['nullable', 'array'],
             'escalate' => ['nullable', 'string'],
+            'escalate_config' => ['nullable', 'array'],
             'position' => ['nullable', 'integer', 'min:1'],
         ]);
 
@@ -75,6 +77,7 @@ class AddObstacle extends TeamTool
             'type' => $validated['type'],
             'config' => $request->get('config') ?? [],
             'escalate' => $validated['escalate'] ?? null,
+            'escalate_config' => $request->get('escalate_config') ?? [],
         ], count($obstacles) + 1, [...$types, $validated['type']]);
 
         $index = min(count($obstacles), max(0, (int) ($validated['position'] ?? count($obstacles) + 1) - 1));

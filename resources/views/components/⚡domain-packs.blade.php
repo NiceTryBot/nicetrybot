@@ -100,7 +100,7 @@ new class extends Component {
                         @else
                             <flux:badge size="sm" color="red">{{ __('Refunded') }}</flux:badge>
                         @endif
-                        · {{ __('added :date', ['date' => $pack->created_at?->toFormattedDateString()]) }}{{ $pack->licensed_to ? ' · '.$pack->licensed_to : '' }}
+                        · {{ __('added :date', ['date' => ($pack->created_at ? \App\Support\ViewerTime::of($pack->created_at)->toFormattedDateString() : null)]) }}{{ $pack->licensed_to ? ' · '.$pack->licensed_to : '' }}
                     </span>
                     <flux:button size="xs" variant="ghost" icon="trash" wire:click="removePack({{ $pack->id }})" wire:confirm="{{ __('Remove this pack? Its :size domains stop counting; the key can be added again.', ['size' => DomainLimit::PACK_SIZE]) }}" data-test="remove-domain-pack" />
                 </li>

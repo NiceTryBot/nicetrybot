@@ -2,6 +2,7 @@
 
 namespace App\Data;
 
+use App\Enums\RuleField;
 use App\Enums\RuleSubject;
 
 /**
@@ -95,6 +96,33 @@ readonly class RequestQuery
     public function where(): ?array
     {
         return $this->parse()['where'];
+    }
+
+    /**
+     * Get the one IP the search is narrowed to (`ip = '…'` among its top-level AND clauses), or null
+     * when it isn't narrowed to one, or doesn't parse.
+     */
+    public function onlyIp(): ?string
+    {
+        try {
+            $nodes = [$this->where()];
+        } catch (RuleScriptSyntaxError) {
+            return null;
+        }
+
+        while (($node = array_pop($nodes)) !== null) {
+            if ($node['kind'] === 'and') {
+                array_push($nodes, $node['left'], $node['right']);
+            } elseif (($node['field'] ?? null) === RuleField::Ip && match ($node['kind']) {
+                'compare' => $node['operator'] === '=',
+                'in' => ! $node['negated'] && count($node['values']) === 1,
+                default => false,
+            }) {
+                return (string) ($node['value'] ?? $node['values'][0]);
+            }
+        }
+
+        return null;
     }
 
     /**

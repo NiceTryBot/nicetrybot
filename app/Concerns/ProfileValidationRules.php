@@ -3,6 +3,7 @@
 namespace App\Concerns;
 
 use App\Models\User;
+use DateTimeZone;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Validation\Rule;
 
@@ -18,7 +19,18 @@ trait ProfileValidationRules
         return [
             'name' => $this->nameRules(),
             'email' => $this->emailRules($userId),
+            'timezone' => $this->timezoneRules(),
         ];
+    }
+
+    /**
+     * Get the validation rules used to validate the time zone a user reads times in.
+     *
+     * @return array<int, ValidationRule|array<mixed>|string>
+     */
+    protected function timezoneRules(): array
+    {
+        return ['nullable', 'string', Rule::in(DateTimeZone::listIdentifiers())];
     }
 
     /**

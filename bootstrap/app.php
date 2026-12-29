@@ -5,6 +5,7 @@ use App\Http\Middleware\LockOriginToEdge;
 use App\Http\Middleware\SetTeamUrlDefaults;
 use App\Http\Middleware\TrustEdgeForwardedHost;
 use App\Http\Middleware\UseVaporSourceIp;
+use App\Support\ViewerTime;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -31,6 +32,13 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->web(append: [
             SetTeamUrlDefaults::class,
+        ]);
+
+        // The browser writes these (the top bar's time zone and whether privacy mode is on).
+        $middleware->encryptCookies(except: [
+            ViewerTime::ZONE_COOKIE,
+            ViewerTime::PRIVATE_ZONE_COOKIE,
+            ViewerTime::PRIVACY_COOKIE,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

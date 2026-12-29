@@ -27,7 +27,7 @@ use Illuminate\Support\Carbon;
  * @property int $position
  * @property bool $match_all
  * @property list<array{field: string, operator: string, values: list<string>}> $conditions
- * @property list<array{id: string, type: string, config: array<string, mixed>, escalate: string|null}> $obstacles
+ * @property list<array{id: string, type: string, config: array<string, mixed>, escalate: string|null, escalate_config?: array<string, mixed>}> $obstacles
  * @property GymExit $exit_action
  * @property int $pass_seconds
  * @property bool $one_try A pass allows one form submission rather than any pages until it expires.
@@ -88,7 +88,7 @@ class GymRoutine extends Model
     /**
      * Get the routine as the pipeline builds it: what a preview draft also looks like.
      *
-     * @return array{id: int|null, name: string, obstacles: list<array{id: string, type: string, config: array<string, mixed>, escalate: string|null}>, exit: int, pass_seconds: int}
+     * @return array{id: int|null, name: string, obstacles: list<array{id: string, type: string, config: array<string, mixed>, escalate: string|null, escalate_config?: array<string, mixed>}>, exit: int, pass_seconds: int}
      */
     public function blueprint(): array
     {

@@ -50,7 +50,7 @@ new #[Title('Gym routine')] class extends Component {
     public array $conditions = [];
 
     /**
-     * @var list<array{id: string, type: string, config: array<string, mixed>, escalate: string|null}>
+     * @var list<array{id: string, type: string, config: array<string, mixed>, escalate: string|null, escalate_config: array<string, mixed>}>
      */
     public array $obstacles = [];
 
@@ -296,7 +296,7 @@ new #[Title('Gym routine')] class extends Component {
         $existing = collect($this->obstacles)->firstWhere('type', $type);
 
         if ($existing === null) {
-            $existing = ['id' => $this->newObstacleId(), 'type' => $type, 'config' => $obstacle->configure([]), 'escalate' => null];
+            $existing = ['id' => $this->newObstacleId(), 'type' => $type, 'config' => $obstacle->configure([]), 'escalate' => null, 'escalate_config' => []];
             $this->obstacles[] = $existing;
         }
 
@@ -329,6 +329,19 @@ new #[Title('Gym routine')] class extends Component {
     public function select(string $id): void
     {
         $this->selected = $this->selected === $id ? null : $id;
+    }
+
+    /**
+     * When an obstacle's escalation target changes, start its config at that obstacle's defaults, so the
+     * settings shown for it (a captcha's modules, say) open on sensible values rather than the previous
+     * target's config.
+     */
+    public function updatedObstacles(mixed $value, ?string $key = null): void
+    {
+        if ($key !== null && preg_match('/^(\d+)\.escalate$/', $key, $matches)) {
+            $target = filled($value) ? $this->registry->find((string) $value) : null;
+            $this->obstacles[(int) $matches[1]]['escalate_config'] = $target?->configure([]) ?? [];
+        }
     }
 
     public function save(SaveGymRoutine $saveGymRoutine): void
@@ -425,7 +438,7 @@ new #[Title('Gym routine')] class extends Component {
      * Get the obstacles with each config brought within its settings' bounds. Entries whose obstacle
      * is no longer registered are kept as they are, so saving never loses them.
      *
-     * @return list<array{id: string, type: string, config: array<string, mixed>, escalate: string|null}>
+     * @return list<array{id: string, type: string, config: array<string, mixed>, escalate: string|null, escalate_config: array<string, mixed>}>
      */
     private function normalizedObstacles(): array
     {
@@ -442,12 +455,18 @@ new #[Title('Gym routine')] class extends Component {
         $this->enabled = $enabled;
         $this->match = $matchAll ? 'all' : 'any';
         $this->conditions = array_values($conditions);
-        $this->obstacles = array_map(fn (array $entry) => [
-            'id' => (string) $entry['id'],
-            'type' => (string) $entry['type'],
-            'config' => $this->registry->find((string) $entry['type'])?->configure((array) ($entry['config'] ?? [])) ?? (array) ($entry['config'] ?? []),
-            'escalate' => $entry['escalate'] ?? null,
-        ], array_values($obstacles));
+        $this->obstacles = array_map(function (array $entry) {
+            $escalate = $entry['escalate'] ?? null;
+            $target = filled($escalate) ? $this->registry->find((string) $escalate) : null;
+
+            return [
+                'id' => (string) $entry['id'],
+                'type' => (string) $entry['type'],
+                'config' => $this->registry->find((string) $entry['type'])?->configure((array) ($entry['config'] ?? [])) ?? (array) ($entry['config'] ?? []),
+                'escalate' => $escalate,
+                'escalate_config' => $target?->configure((array) ($entry['escalate_config'] ?? [])) ?? [],
+            ];
+        }, array_values($obstacles));
         $this->exitAction = $exit->value;
         $this->passSeconds = $passSeconds;
         $this->selected ??= $this->obstacles[0]['id'] ?? null;
@@ -777,84 +796,13 @@ new #[Title('Gym routine')] class extends Component {
                                         <div class="border-t border-line p-4 dark:border-zinc-800" wire:sort:ignore data-test="obstacle-settings">
                                             <p class="mb-4 text-xs text-zinc-500 dark:text-zinc-400">{{ $definition->tagline() }}</p>
 
-                                            <div class="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-5 sm:grid-cols-2">
-                                                @foreach ($definition->settings() as $setting)
-                                                    @php
-                                                        $value = $item['config'][$setting->key] ?? $setting->default;
-                                                        $model = "obstacles.{$index}.config.{$setting->key}";
-                                                    @endphp
-
-                                                    <div wire:key="setting-{{ $item['id'] }}-{{ $setting->key }}" @class(['sm:col-span-2' => in_array($setting->type, ['text', 'choices'], true)])>
-                                                        @switch($setting->type)
-                                                            @case('range')
-                                                                <div x-data="{ value: {{ (int) $value }} }">
-                                                                    <div class="flex items-baseline justify-between gap-2">
-                                                                        <label class="text-sm font-medium" for="{{ $model }}">{{ $setting->label }}</label>
-                                                                        <span class="font-mono text-xs text-zinc-600 tabular-nums dark:text-zinc-300"><span x-text="value">{{ (int) $value }}</span> {{ $setting->unit }}</span>
-                                                                    </div>
-                                                                    <input
-                                                                        id="{{ $model }}"
-                                                                        type="range"
-                                                                        min="{{ $setting->min }}"
-                                                                        max="{{ $setting->max }}"
-                                                                        step="{{ $setting->step }}"
-                                                                        wire:model.live.change="{{ $model }}"
-                                                                        x-on:input="value = $event.target.value"
-                                                                        @disabled(! $this->canManage)
-                                                                        class="mt-2 w-full accent-coral-500"
-                                                                    />
-                                                                    <div class="flex justify-between font-mono text-[0.65rem] text-zinc-400"><span>{{ $setting->min }}</span><span>{{ $setting->max }}</span></div>
-                                                                </div>
-                                                                @break
-                                                            @case('choice')
-                                                                @if (count($setting->options) <= 3 && max(array_map('mb_strlen', $setting->options)) <= 14)
-                                                                    <p class="mb-2 text-sm font-medium">{{ $setting->label }}</p>
-                                                                    <flux:radio.group wire:model.live="{{ $model }}" variant="segmented" size="sm" :disabled="! $this->canManage">
-                                                                        @foreach ($setting->options as $optionValue => $optionLabel)
-                                                                            <flux:radio :value="$optionValue" :label="$optionLabel" />
-                                                                        @endforeach
-                                                                    </flux:radio.group>
-                                                                @else
-                                                                    <flux:select wire:model.live="{{ $model }}" :label="$setting->label" size="sm" :disabled="! $this->canManage">
-                                                                        @foreach ($setting->options as $optionValue => $optionLabel)
-                                                                            <flux:select.option :value="$optionValue">{{ $optionLabel }}</flux:select.option>
-                                                                        @endforeach
-                                                                    </flux:select>
-                                                                @endif
-                                                                @break
-                                                            @case('choices')
-                                                                <p class="mb-2 text-sm font-medium">{{ $setting->label }}</p>
-                                                                <div class="flex flex-wrap gap-2" data-test="setting-choices">
-                                                                    @foreach ($setting->options as $optionValue => $optionLabel)
-                                                                        <label wire:key="choice-{{ $item['id'] }}-{{ $optionValue }}" @class([
-                                                                            'inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-sm select-none has-focus-visible:ring-2 has-focus-visible:ring-coral-400',
-                                                                            'border-coral-400 bg-coral-50 text-coral-800 dark:border-coral-500/60 dark:bg-coral-500/10 dark:text-coral-200' => in_array((string) $optionValue, (array) $value, true),
-                                                                            'border-line text-zinc-600 hover:border-zinc-400 dark:border-zinc-700 dark:text-zinc-300' => ! in_array((string) $optionValue, (array) $value, true),
-                                                                            'pointer-events-none opacity-60' => ! $this->canManage,
-                                                                        ])>
-                                                                            <input type="checkbox" value="{{ $optionValue }}" wire:model.live="{{ $model }}" class="sr-only" @disabled(! $this->canManage) />
-                                                                            @if (in_array((string) $optionValue, (array) $value, true))
-                                                                                <flux:icon.check variant="micro" class="size-3.5" />
-                                                                            @endif
-                                                                            {{ $optionLabel }}
-                                                                        </label>
-                                                                    @endforeach
-                                                                </div>
-                                                                @break
-                                                            @case('toggle')
-                                                                <flux:switch wire:model.live="{{ $model }}" :label="$setting->label" :disabled="! $this->canManage" class="mt-6" />
-                                                                @break
-                                                            @case('text')
-                                                                <flux:input wire:model.live.debounce.500ms="{{ $model }}" :label="$setting->label" size="sm" :maxlength="$setting->max" :disabled="! $this->canManage" />
-                                                                @break
-                                                        @endswitch
-
-                                                        @if ($setting->help)
-                                                            <p class="mt-1.5 text-xs text-zinc-500 dark:text-zinc-400">{{ $setting->help }}</p>
-                                                        @endif
-                                                    </div>
-                                                @endforeach
-                                            </div>
+                                            @include('pages::gym._obstacle-settings', [
+                                                'settings' => $definition->settings(),
+                                                'config' => $item['config'],
+                                                'modelPrefix' => "obstacles.{$index}.config",
+                                                'keyPrefix' => "setting-{$item['id']}",
+                                                'canManage' => $this->canManage,
+                                            ])
 
                                             @if ($definition->flagsWhen())
                                                 <div class="mt-5 rounded-lg border border-amber-200 bg-amber-50/70 p-3 dark:border-amber-500/20 dark:bg-amber-500/5" data-test="obstacle-escalation">
@@ -877,6 +825,22 @@ new #[Title('Gym routine')] class extends Component {
                                                         </select>
                                                     </div>
                                                     <p class="mt-1.5 text-xs text-amber-900/70 dark:text-amber-200/70">{{ __('Looks automated when:') }} {{ lcfirst($definition->flagsWhen()) }}</p>
+
+                                                    @php
+                                                        $escalateTarget = filled($item['escalate'] ?? null) ? $registry->find($item['escalate']) : null;
+                                                    @endphp
+                                                    @if ($escalateTarget && $escalateTarget->settings() !== [])
+                                                        <div class="mt-3 border-t border-amber-200/70 pt-3 dark:border-amber-500/20" data-test="escalation-settings">
+                                                            <p class="mb-3 text-xs font-medium text-amber-900/80 dark:text-amber-200/80">{{ __('Set up the :obstacle it adds', ['obstacle' => $escalateTarget->name()]) }}</p>
+                                                            @include('pages::gym._obstacle-settings', [
+                                                                'settings' => $escalateTarget->settings(),
+                                                                'config' => $item['escalate_config'] ?? [],
+                                                                'modelPrefix' => "obstacles.{$index}.escalate_config",
+                                                                'keyPrefix' => "escalate-setting-{$item['id']}",
+                                                                'canManage' => $this->canManage,
+                                                            ])
+                                                        </div>
+                                                    @endif
                                                 </div>
                                             @endif
 

@@ -46,7 +46,7 @@ trait WorksWithGyms
     /**
      * A routine's settings as they stand, for saving it back with one thing changed.
      *
-     * @return array{name: string, enabled: bool, match_all: bool, conditions: list<array{field: string, operator: string, values: list<string>}>, obstacles: list<array{id: string, type: string, config: array<string, mixed>, escalate: string|null}>, exit_action: GymExit, pass_seconds: int, one_try: bool}
+     * @return array{name: string, enabled: bool, match_all: bool, conditions: list<array{field: string, operator: string, values: list<string>}>, obstacles: list<array{id: string, type: string, config: array<string, mixed>, escalate: string|null, escalate_config?: array<string, mixed>}>, exit_action: GymExit, pass_seconds: int, one_try: bool}
      */
     protected function currentAttributes(GymRoutine $routine): array
     {
@@ -116,6 +116,7 @@ trait WorksWithGyms
                 'type' => $schema->string()->description('An obstacle type key from list-obstacle-types.')->required(),
                 'config' => $schema->object()->description('Settings by key, from list-obstacle-types. Settings left out take their default; values are brought within bounds.'),
                 'escalate' => $schema->string()->description('For an obstacle that can flag visitors as automated: the obstacle type to add when it does. Must not already be in the gym.'),
+                'escalate_config' => $schema->object()->description('Settings for the escalate obstacle, by key from list-obstacle-types (e.g. {"captcha": ["bigfoot"]} to add a specific captcha). Settings left out take their default.'),
             ]))->description('The obstacles in the order visitors meet them, at most one of each type.'),
             'exit_action' => $schema->string()->enum($this->exitNames())->description('Where a visitor goes after clearing every obstacle: '.$this->exitHelp().'.'),
             'pass_seconds' => $schema->integer()->enum(array_keys(GymRoutine::PASS_DURATIONS))->description('How long a cleared visitor skips the gym, in seconds: '.collect(GymRoutine::PASS_DURATIONS)->map(fn (string $label, int $seconds) => "{$seconds} ({$label})")->implode(', ').'.'),
@@ -222,9 +223,9 @@ trait WorksWithGyms
      * Check obstacles as an agent sent them and configure each one, keeping the id of an obstacle of the
      * same type the routine already has, so visitors part way through keep their progress.
      *
-     * @param  mixed  $rows  Untrusted input, meant to be a list of {type, config, escalate}.
-     * @param  list<array{id: string, type: string, config: array<string, mixed>, escalate: string|null}>  $current
-     * @return list<array{id: string, type: string, config: array<string, int|string|bool|list<string>>, escalate: string|null}>
+     * @param  mixed  $rows  Untrusted input, meant to be a list of {type, config, escalate, escalate_config}.
+     * @param  list<array{id: string, type: string, config: array<string, mixed>, escalate: string|null, escalate_config?: array<string, mixed>}>  $current
+     * @return list<array{id: string, type: string, config: array<string, int|string|bool|list<string>>, escalate: string|null, escalate_config: array<string, int|string|bool|list<string>>}>
      *
      * @throws ValidationException When an obstacle can't be used, saying what to fix.
      */
@@ -255,7 +256,7 @@ trait WorksWithGyms
      * Check one obstacle as an agent sent it and configure it.
      *
      * @param  list<mixed>  $routineTypes  The obstacle types the routine will have, which escalation can't add again.
-     * @return array{type: string, config: array<string, int|string|bool|list<string>>, escalate: string|null}
+     * @return array{type: string, config: array<string, int|string|bool|list<string>>, escalate: string|null, escalate_config: array<string, int|string|bool|list<string>>}
      *
      * @throws ValidationException
      */
@@ -286,22 +287,44 @@ trait WorksWithGyms
         }
 
         $escalate = filled($row['escalate'] ?? null) ? (string) $row['escalate'] : null;
+        $escalateConfig = [];
 
         if ($escalate !== null) {
             if ($obstacle->flagsWhen() === null) {
                 $this->fail('obstacles', __('Obstacle :n: :type never flags a visitor as automated, so it can\'t escalate.', ['n' => $number, 'type' => $obstacle->key()]));
             }
 
-            if ($registry->find($escalate) === null) {
+            $target = $registry->find($escalate);
+
+            if ($target === null) {
                 $this->fail('obstacles', __('Obstacle :n: escalate must be an obstacle type from list-obstacle-types.', ['n' => $number]));
             }
 
             if (in_array($escalate, $routineTypes, true)) {
                 $this->fail('obstacles', __('Obstacle :n: :escalate is already in the gym, so escalating can\'t add it.', ['n' => $number, 'escalate' => $escalate]));
             }
+
+            $escalateConfig = $row['escalate_config'] ?? [];
+
+            if (! is_array($escalateConfig)) {
+                $this->fail('obstacles', __('Obstacle :n: escalate_config must be an object of setting => value.', ['n' => $number]));
+            }
+
+            $escalateSettings = array_map(fn (ObstacleSetting $setting) => $setting->key, $target->settings());
+
+            if (($unknown = array_diff(array_keys($escalateConfig), $escalateSettings)) !== []) {
+                $this->fail('obstacles', __('Obstacle :n: the :type it escalates to has no setting :unknown. Its settings are :settings.', [
+                    'n' => $number,
+                    'type' => $target->key(),
+                    'unknown' => implode(', ', $unknown),
+                    'settings' => $escalateSettings === [] ? __('none') : implode(', ', $escalateSettings),
+                ]));
+            }
+
+            $escalateConfig = $target->configure($escalateConfig);
         }
 
-        return ['type' => $obstacle->key(), 'config' => $obstacle->configure($config), 'escalate' => $escalate];
+        return ['type' => $obstacle->key(), 'config' => $obstacle->configure($config), 'escalate' => $escalate, 'escalate_config' => $escalateConfig];
     }
 
     /**
@@ -325,6 +348,9 @@ trait WorksWithGyms
                 $obstacle = $registry->find($entry['type']);
                 $config = $obstacle?->configure($entry['config']) ?? $entry['config'];
 
+                $escalate = $entry['escalate'] ?? null;
+                $target = filled($escalate) ? $registry->find($escalate) : null;
+
                 return [
                     'id' => $entry['id'],
                     'type' => $entry['type'],
@@ -332,7 +358,8 @@ trait WorksWithGyms
                     'installed' => $obstacle !== null,
                     'config' => $config,
                     'summary' => $obstacle?->summarize($config),
-                    'escalate' => $entry['escalate'] ?? null,
+                    'escalate' => $escalate,
+                    'escalate_config' => $target?->configure($entry['escalate_config'] ?? []) ?? ($entry['escalate_config'] ?? []),
                 ];
             }, $routine->obstacles),
             'exit_action' => $this->exitName($routine->exit_action),

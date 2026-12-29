@@ -1,6 +1,7 @@
 <?php
 
 use App\Actions\Gym\BacktestGymRoutine;
+use App\Addons\Addons;
 use App\Data\RuleBacktest;
 use App\Enums\GymExit;
 use App\Enums\TeamRole;
@@ -224,3 +225,43 @@ test('the editor opens before the week\'s backtest, which runs again only when w
         ->call('loadBacktest')
         ->assertSeeHtml('data-test="routine-backtest"');
 });
+
+test('an obstacle escalation sets up the captcha it adds, keeping the chosen modules', function () {
+    $this->actingAs(User::factory()->create());
+
+    Livewire::test('pages::gym.edit')
+        ->set('name', 'Scanner trap')
+        ->call('addObstacle', 'browser-check')
+        ->set('obstacles.0.escalate', 'captcha')
+        ->assertSeeHtml('data-test="escalation-settings"')
+        ->assertSee('Bigfoot at Dusk')
+        ->set('obstacles.0.escalate_config.captcha', ['bigfoot'])
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect(GymRoutine::sole()->obstacles[0])
+        ->toMatchArray(['type' => 'browser-check', 'escalate' => 'captcha'])
+        ->and(GymRoutine::sole()->obstacles[0]['escalate_config'])
+        ->toMatchArray(['captcha' => ['bigfoot']]);
+})->skip(fn () => ! app(Addons::class)->has('captchas'), 'Needs the paid Captchas add-on (nicetry/captchas).');
+
+test('changing an escalation target starts its config fresh at that obstacle\'s defaults', function () {
+    $this->actingAs(User::factory()->create());
+
+    $component = Livewire::test('pages::gym.edit')
+        ->call('addObstacle', 'browser-check')
+        ->set('obstacles.0.escalate', 'captcha')
+        ->set('obstacles.0.escalate_config.captcha', ['bigfoot']);
+
+    expect($component->get('obstacles')[0]['escalate_config'])->toMatchArray(['captcha' => ['bigfoot']]);
+
+    $component->set('obstacles.0.escalate', 'waiting-room');
+
+    expect($component->get('obstacles')[0]['escalate_config'])
+        ->not->toHaveKey('captcha')
+        ->toHaveKey('seconds');
+
+    $component->set('obstacles.0.escalate', '');
+
+    expect($component->get('obstacles')[0]['escalate_config'])->toBe([]);
+})->skip(fn () => ! app(Addons::class)->has('captchas'), 'Needs the paid Captchas add-on (nicetry/captchas).');

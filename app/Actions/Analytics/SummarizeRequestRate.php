@@ -9,6 +9,7 @@ use App\Enums\StatsRange;
 use App\Models\Domain;
 use App\Models\EdgeRequest;
 use App\Models\Team;
+use App\Support\ViewerTime;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -80,7 +81,7 @@ class SummarizeRequestRate
 
             $points[] = [
                 't' => $bucket,
-                'label' => CarbonImmutable::createFromTimestamp($bucket)->format($labelFormat),
+                'label' => ViewerTime::format($bucket, $labelFormat),
                 'requests' => round((int) ($row->requests ?? 0) / $unitsPerPeriod, 2),
                 'suspicious' => round((int) ($row->suspicious ?? 0) / $unitsPerPeriod, 2),
                 'peak' => (int) ($row->peak ?? 0),

@@ -71,7 +71,7 @@ new #[Title('Traffic Map')] class extends Component {
         return app(SummarizeTrafficMap::class)->handle(
             $this->team,
             $primary,
-            TrafficPeriod::tryFrom($this->period) ?? TrafficPeriod::Day,
+            TrafficPeriod::tryUpToAMonth($this->period) ?? TrafficPeriod::Day,
             $this->filteredDomainId(),
             secondary: $secondary === $primary ? null : $secondary,
         );

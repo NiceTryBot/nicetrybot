@@ -515,7 +515,7 @@ new #[Title('Rules')] class extends Component
 
         $this->editingId = $rule->id;
         $this->staleVerdictIds = $findStaleVerdicts->handle($rule)->modelKeys();
-        $this->savedAt = now()->format('H:i:s');
+        $this->savedAt = \App\Support\ViewerTime::format(now(), 'H:i:s');
         unset($this->rules, $this->ruleDestinations, $this->allGymRoutines);
     }
 

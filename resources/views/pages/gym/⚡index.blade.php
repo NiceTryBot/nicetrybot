@@ -477,7 +477,7 @@ new #[Title('Bot gym')] class extends Component {
                                             @endif
                                         </flux:table.cell>
                                         <flux:table.cell align="end" class="font-mono text-xs whitespace-nowrap tabular-nums max-sm:hidden">{{ HashPuzzle::describeSeconds($session->secondsInGym()) }}</flux:table.cell>
-                                        <flux:table.cell align="end" class="text-xs whitespace-nowrap" title="{{ $session->started_at->toDayDateTimeString() }}" data-test="session-started">{{ $session->started_at->diffForHumans(short: true) }}</flux:table.cell>
+                                        <flux:table.cell align="end" class="text-xs whitespace-nowrap" title="{{ \App\Support\ViewerTime::of($session->started_at)->toDayDateTimeString() }}" data-test="session-started">{{ $session->started_at->diffForHumans(short: true) }}</flux:table.cell>
                                     </flux:table.row>
                                 @endforeach
                             </flux:table.rows>

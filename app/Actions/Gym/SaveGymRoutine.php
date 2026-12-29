@@ -23,7 +23,7 @@ class SaveGymRoutine
      * Incomplete condition rows are dropped and every obstacle's config is brought within its settings'
      * bounds. Gym add-ons are handed their setting for the routine when one is given, by add-on key.
      *
-     * @param  array{name: string, enabled: bool, match_all: bool, conditions: array<int, array<string, mixed>>, obstacles: list<array{id: string, type: string, config: array<string, mixed>, escalate?: string|null}>, exit_action: GymExit, pass_seconds: int, one_try: bool}  $attributes
+     * @param  array{name: string, enabled: bool, match_all: bool, conditions: array<int, array<string, mixed>>, obstacles: list<array{id: string, type: string, config: array<string, mixed>, escalate?: string|null, escalate_config?: array<string, mixed>}>, exit_action: GymExit, pass_seconds: int, one_try: bool}  $attributes
      * @param  array<string, mixed>|null  $addons  Each add-on's setting by key, or null to leave them as they are.
      */
     public function handle(Team $team, ?GymRoutine $routine, array $attributes, ?array $addons = null): GymRoutine
@@ -69,19 +69,21 @@ class SaveGymRoutine
      * when its obstacle is still registered. Entries whose obstacle is no longer registered are kept as
      * they are, so saving never loses them.
      *
-     * @param  list<array{id: string, type: string, config: array<string, mixed>, escalate?: string|null}>  $obstacles
-     * @return list<array{id: string, type: string, config: array<string, mixed>, escalate: string|null}>
+     * @param  list<array{id: string, type: string, config: array<string, mixed>, escalate?: string|null, escalate_config?: array<string, mixed>}>  $obstacles
+     * @return list<array{id: string, type: string, config: array<string, mixed>, escalate: string|null, escalate_config: array<string, mixed>}>
      */
     public function normalizeObstacles(array $obstacles): array
     {
         return array_map(function (array $entry) {
             $obstacle = $this->registry->find($entry['type']);
+            $target = filled($entry['escalate'] ?? null) ? $this->registry->find($entry['escalate']) : null;
 
             return [
                 'id' => $entry['id'],
                 'type' => $entry['type'],
                 'config' => $obstacle?->configure($entry['config']) ?? $entry['config'],
-                'escalate' => filled($entry['escalate'] ?? null) && $this->registry->find($entry['escalate']) !== null ? $entry['escalate'] : null,
+                'escalate' => $target !== null ? $entry['escalate'] : null,
+                'escalate_config' => $target?->configure($entry['escalate_config'] ?? []) ?? [],
             ];
         }, $obstacles);
     }

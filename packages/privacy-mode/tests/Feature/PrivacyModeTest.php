@@ -63,6 +63,9 @@ test('pages hand privacy mode the current team\'s domains, their previews and or
 
     $script = route('privacy.hostnames', ['v' => HostnameMap::versionFor($user->currentTeam)]);
 
+    // A private script must not look like a static file, or Offload Assets moves it to the CDN.
+    expect(pathinfo((string) parse_url($script, PHP_URL_PATH), PATHINFO_EXTENSION))->toBe('');
+
     $this->actingAs($user)
         ->get(route('dashboard'))
         ->assertOk()

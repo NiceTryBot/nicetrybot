@@ -56,18 +56,20 @@ final class CaptureFeedHosts
     }
 
     /**
-     * Get the hostnames an entry applies to: its one domain, or every one of its team's, with www.
-     * where the domain serves it. The team is looked up first if it hasn't been.
+     * Get the hostnames an entry applies to: its one domain, every site of one shared origin, or every
+     * one of its team's domains, with www. where the domain serves it. The team is looked up first if it
+     * hasn't been.
      *
      * @return list<string>
      */
-    public function for(int $teamId, ?int $domainId = null): array
+    public function for(int $teamId, ?int $domainId = null, ?int $originId = null): array
     {
         $this->load([$teamId]);
 
         return array_values($this->domains
             ->where('team_id', $teamId)
             ->when($domainId !== null, fn (Collection $domains) => $domains->where('id', $domainId))
+            ->when($originId !== null, fn (Collection $domains) => $domains->where('origin_id', $originId))
             ->flatMap(fn (Domain $domain) => $domain->edgeHostnames())
             ->unique()
             ->sort()

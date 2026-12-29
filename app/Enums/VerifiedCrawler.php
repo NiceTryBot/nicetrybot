@@ -9,6 +9,7 @@ namespace App\Enums;
 enum VerifiedCrawler: string
 {
     case OpenAiGptBot = 'openai-gptbot';
+    case Bingbot = 'bingbot';
 
     /**
      * Get the crawler's name as people say it.
@@ -17,6 +18,7 @@ enum VerifiedCrawler: string
     {
         return match ($this) {
             self::OpenAiGptBot => __('OpenAI GPTBot'),
+            self::Bingbot => __('Bingbot'),
         };
     }
 
@@ -27,6 +29,7 @@ enum VerifiedCrawler: string
     {
         return match ($this) {
             self::OpenAiGptBot => 'https://openai.com/gptbot.json',
+            self::Bingbot => 'https://www.bing.com/toolbox/bingbot.json',
         };
     }
 }

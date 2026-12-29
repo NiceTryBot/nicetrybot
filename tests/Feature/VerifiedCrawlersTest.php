@@ -11,13 +11,16 @@ use Livewire\Livewire;
 
 test('refreshing replaces a crawler\'s ranges with the valid ones it publishes', function () {
     Http::preventStrayRequests();
-    Http::fake(['https://openai.com/gptbot.json' => Http::response(['prefixes' => [
-        ['ipv4Prefix' => '74.7.243.128/25'],
-        ['ipv6Prefix' => '2a0b:4140::/32'],
-        ['ipv4Prefix' => '74.7.243.128/25'],
-        ['ipv4Prefix' => 'not-a-range'],
-        ['ipv4Prefix' => '10.0.0.0/33'],
-    ]])]);
+    Http::fake([
+        'https://openai.com/gptbot.json' => Http::response(['prefixes' => [
+            ['ipv4Prefix' => '74.7.243.128/25'],
+            ['ipv6Prefix' => '2a0b:4140::/32'],
+            ['ipv4Prefix' => '74.7.243.128/25'],
+            ['ipv4Prefix' => 'not-a-range'],
+            ['ipv4Prefix' => '10.0.0.0/33'],
+        ]]),
+        'https://www.bing.com/toolbox/bingbot.json' => Http::response(['prefixes' => [['ipv4Prefix' => '207.46.13.0/24']]]),
+    ]);
     CrawlerIpRange::factory()->create(['cidr' => '192.0.2.0/24']);
 
     $this->artisan('crawlers:refresh')->assertSuccessful();
@@ -26,9 +29,36 @@ test('refreshing replaces a crawler\'s ranges with the valid ones it publishes',
         ->toBe(['2a0b:4140::/32', '74.7.243.128/25']);
 });
 
+test('refreshing pulls each crawler\'s own published ranges', function () {
+    Http::preventStrayRequests();
+    Http::fake([
+        'https://openai.com/gptbot.json' => Http::response(['prefixes' => [['ipv4Prefix' => '74.7.243.128/25']]]),
+        'https://www.bing.com/toolbox/bingbot.json' => Http::response(['prefixes' => [['ipv4Prefix' => '207.46.13.0/24']]]),
+    ]);
+
+    $this->artisan('crawlers:refresh')->assertSuccessful();
+
+    expect(CrawlerIpRange::query()->where('crawler', VerifiedCrawler::Bingbot)->pluck('cidr')->all())
+        ->toBe(['207.46.13.0/24']);
+});
+
+test('an IP inside Bing\'s published ranges is named as Bingbot', function () {
+    $user = User::factory()->create();
+    $domain = Domain::factory()->for($user->currentTeam)->create();
+    CrawlerIpRange::factory()->create(['crawler' => VerifiedCrawler::Bingbot, 'cidr' => '207.46.13.0/24']);
+    EdgeRequest::factory()->for($domain)->create(['client_ip' => '207.46.13.230', 'path' => '/robots.txt']);
+    $this->actingAs($user);
+
+    Livewire::test('pages::activity.index')
+        ->assertSeeHtmlInOrder(['207.46.13.230', 'data-test="crawler-label"', 'Bingbot']);
+});
+
 test('refreshing keeps the ranges it has when the published list can\'t be read or is empty', function (array|int $response) {
     Http::preventStrayRequests();
-    Http::fake(['https://openai.com/gptbot.json' => is_int($response) ? Http::response('', $response) : Http::response($response)]);
+    Http::fake([
+        'https://openai.com/gptbot.json' => is_int($response) ? Http::response('', $response) : Http::response($response),
+        'https://www.bing.com/toolbox/bingbot.json' => Http::response(['prefixes' => []]),
+    ]);
     CrawlerIpRange::factory()->create(['cidr' => '74.7.243.128/25']);
 
     $this->artisan('crawlers:refresh')->assertFailed();

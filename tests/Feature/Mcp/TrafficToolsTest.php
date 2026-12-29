@@ -40,7 +40,7 @@ test('describing the fields lists the team\'s hostnames, never another team\'s, 
             ->where('examples.0.where', "client = 'spoofed' AND category = 'probe/creds'")
             ->has('grammar')
             ->has('fields')
-            ->has('periods', 15)
+            ->has('periods', 17)
             ->etc())
         ->assertSee('client: \'spoofed\'')
         ->assertDontSee('someone-else.example');

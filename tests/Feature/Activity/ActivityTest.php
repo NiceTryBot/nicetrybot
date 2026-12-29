@@ -79,6 +79,25 @@ test('requests older than the selected period are hidden', function () {
         ->assertSee('/last-week');
 });
 
+test('activity looks back up to 90 days, the request log\'s default retention', function () {
+    $user = User::factory()->create();
+    $domain = Domain::factory()->for($user->currentTeam)->create();
+    EdgeRequest::factory()->for($domain)->create(['path' => '/seven-weeks-ago', 'occurred_at' => now()->subDays(50)]);
+    EdgeRequest::factory()->for($domain)->create(['path' => '/eleven-weeks-ago', 'occurred_at' => now()->subDays(80)]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::activity.index')
+        ->set('period', '30d')
+        ->assertDontSee('/seven-weeks-ago')
+        ->set('period', '60d')
+        ->assertSee('/seven-weeks-ago')
+        ->assertDontSee('/eleven-weeks-ago')
+        ->set('period', '90d')
+        ->assertSee('/eleven-weeks-ago')
+        ->assertSee('Last 90 days');
+});
+
 test('the last minute and last hour periods hide anything older', function () {
     $user = User::factory()->create();
     $domain = Domain::factory()->for($user->currentTeam)->create();
@@ -575,6 +594,8 @@ test('the chart draws a bar per unit finer than the period, or per the size pick
     'the last 14 days by 6 hours' => ['14d', '', 55],
     'the last 21 days by day' => ['21d', '1d', 21],
     'the last 30 days by day' => ['30d', '', 30],
+    'the last 90 days by day' => ['90d', '', 90],
+    'the last 90 days by week' => ['90d', '1w', 14],
     'a size the period doesn\'t offer' => ['7d', '1s', 157],
 ]);
 
