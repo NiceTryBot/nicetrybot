@@ -58,7 +58,7 @@ class GymController extends Controller
         $state = $step === null ? null : $gymSession->state($step->key);
 
         // The pipeline moved on (cleared elsewhere, or an admin edited the routine): start over from the top.
-        if ($step === null || $state?->startedAt === null || $step->key !== $request->input('step') || $gymSession->status !== GymSessionStatus::Training) {
+        if ($step === null || $state->startedAt === null || $step->key !== $request->input('step') || $gymSession->status !== GymSessionStatus::Training) {
             return $this->respond($request, $gymSession, ['status' => 'moved']);
         }
 
